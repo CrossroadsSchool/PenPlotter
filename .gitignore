@@ -1,0 +1,17 @@
+# Python environment and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Downloaded at first run (see portrait_plotter/models.py)
+models/*.onnx
+models/*.part
+
+# Your own settings and photos
+data/
+
+# Built per machine (contains absolute paths): run launcher/build.sh
+Portrait Plotter.app/
+
+.DS_Store

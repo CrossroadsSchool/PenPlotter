@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portrait Plotter</title>
+<style>
+  :root {
+    --bg: #f4f3ef; --panel: #fff; --ink: #1d1d1b; --muted: #6b6a64; --line: #dcdad2;
+    --accent: #1f6feb; --accent-ink: #fff; --warn: #a15c00; --warn-bg: #fff4dc; --err: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink);
+         background: var(--bg); display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; background: var(--panel);
+           border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  #status { color: var(--muted); font-size: 13px; margin-left: auto; }
+  #status.busy::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px;
+      border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
+      animation: spin .7s linear infinite; vertical-align: -1px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  main { display: grid; grid-template-columns: 360px 1fr; min-height: 0; }
+  aside { overflow-y: auto; padding: 10px; border-right: 1px solid var(--line); background: var(--bg); }
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; }
+  summary { cursor: pointer; padding: 9px 12px; font-weight: 600; list-style: none; user-select: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "▾"; float: right; color: var(--muted); }
+  details:not([open]) summary::after { content: "▸"; }
+  .body { padding: 2px 12px 12px; display: grid; gap: 9px; }
+  label.row { display: grid; gap: 3px; font-size: 13px; }
+  label.row > span.t { color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+  label.row > span.t b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  label.chk { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  input[type=number], select, textarea, input[type=text] {
+      width: 100%; font: inherit; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  textarea { font-family: ui-monospace, Menlo, monospace; font-size: 12px; resize: vertical; }
+  button { font: inherit; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--line);
+           background: #fff; cursor: pointer; }
+  button:hover { border-color: #b9b7ad; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .btnrow { display: flex; gap: 8px; flex-wrap: wrap; }
+  #stage { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr auto; gap: 10px;
+           padding: 10px; min-height: 0; }
+  .pane { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: flex;
+          flex-direction: column; min-height: 0; min-width: 0; }
+  .pane .bar { display: flex; gap: 4px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  .pane .bar .sp { flex: 1; }
+  .tab { padding: 4px 10px; border-radius: 6px; border: 0; background: transparent; color: var(--muted); }
+  .tab.on { background: #eceae3; color: var(--ink); font-weight: 600; }
+  .view { flex: 1; min-height: 0; display: grid; place-items: center; padding: 8px; position: relative;
+          background: repeating-conic-gradient(#f3f2ee 0 25%, #fafaf7 0 50%) 0 0/16px 16px; }
+  .view img, .view video, .view svg { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+  #preview img { background: #fff; box-shadow: 0 1px 6px #0002; }
+  .empty { color: var(--muted); text-align: center; max-width: 280px; }
+  #stats { grid-column: 1 / -1; display: flex; gap: 22px; flex-wrap: wrap; align-items: center;
+           background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; }
+  .stat { display: grid; } .stat span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .stat b { font-size: 15px; font-variant-numeric: tabular-nums; }
+  #warnings { grid-column: 1 / -1; }
+  .warn { background: var(--warn-bg); color: var(--warn); border: 1px solid #f0d9a4; border-radius: 8px;
+          padding: 7px 12px; margin-bottom: 6px; font-size: 13px; }
+  .err { background: #fdecea; color: var(--err); border-color: #f3c3be; }
+  #countdown { position: absolute; inset: 0; display: none; place-items: center; font-size: 96px; font-weight: 700;
+               color: #fff; text-shadow: 0 2px 16px #000a; pointer-events: none; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } aside { max-height: 45vh; }
+      #stage { grid-template-columns: 1fr; grid-template-rows: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Portrait Plotter</h1>
+  <span class="hint">photo → face &amp; background → vector style → G-code (GRBL)</span>
+  <span id="status">idle</span>
+</header>
+<main>
+<aside id="side">
+
+  <details open id="sec-source"><summary>1 · Source</summary><div class="body">
+    <label class="row"><span class="t">Input</span>
+      <select id="src-mode">
+        <option value="browser">Camera (this browser)</option>
+        <option value="server">Camera (on the plotter computer)</option>
+        <option value="upload">Upload a photo</option>
+        <option value="sample">Sample portrait</option>
+      </select></label>
+    <div id="src-browser" class="body" style="padding:0">
+      <label class="row"><span class="t">Device</span><select id="cam-device"></select></label>
+      <label class="chk"><input type="checkbox" id="cam-mirror" checked> Mirror preview</label>
+      <label class="chk"><input type="checkbox" id="cam-timer" checked> 3-second countdown</label>
+      <div class="btnrow"><button id="cam-start">Start camera</button>
+        <button id="cam-snap" class="primary" disabled>Capture</button></div>
+    </div>
+    <div id="src-server" class="body" style="padding:0;display:none">
+      <label class="row"><span class="t">Camera index</span>
+        <select id="srv-index"><option value="0">0</option><option value="1">1</option>
+        <option value="2">2</option><option value="3">3</option></select></label>
+      <div class="btnrow"><button id="srv-scan">Scan</button>
+        <button id="srv-snap" class="primary">Capture</button></div>
+      <div class="hint" id="srv-info">Scanning may trigger a camera permission prompt.</div>
+    </div>
+    <div id="src-upload" class="body" style="padding:0;display:none">
+      <input type="file" id="file" accept="image/*">
+      <div class="hint">…or drop an image anywhere on this page.</div>
+    </div>
+    <div id="src-sample" class="body" style="padding:0;display:none">
+      <button id="load-sample" class="primary">Load sample</button>
+    </div>
+  </div></details>
+
+  <details open id="sec-subject"><summary>2 · Face &amp; background</summary><div class="body" id="subject-ctl"></div></details>
+  <details open id="sec-style"><summary>3 · Style</summary><div class="body" id="style-ctl"></div></details>
+  <details id="sec-tone"><summary>4 · Tone</summary><div class="body" id="tone-ctl"></div></details>
+  <details id="sec-opt"><summary>5 · Path clean-up</summary><div class="body" id="opt-ctl"></div></details>
+  <details open id="sec-machine"><summary>6 · Machine &amp; paper</summary><div class="body" id="machine-ctl"></div></details>
+</aside>
+
+<section id="stage">
+  <div class="pane" id="photo">
+    <div class="bar">
+      <button class="tab on" data-v="source">Photo</button>
+      <button class="tab" data-v="subject">Subject</button>
+      <button class="tab" data-v="tone">Tone</button>
+      <span class="sp"></span><span class="hint" id="photo-info"></span>
+    </div>
+    <div class="view" id="photo-view">
+      <video id="cam" autoplay playsinline muted style="display:none"></video>
+      <img id="photo-img" alt="" style="display:none">
+      <div class="empty" id="photo-empty">Choose a source on the left to begin.</div>
+      <div id="countdown"></div>
+    </div>
+  </div>
+  <div class="pane" id="preview">
+    <div class="bar">
+      <b style="padding:0 6px">Plot preview</b>
+      <label class="chk" style="margin-left:8px"><input type="checkbox" id="show-travel" checked>
+        <span id="travel-label">show connectors</span></label>
+      <span class="sp"></span>
+      <button id="dl-svg" disabled>SVG</button>
+      <button id="dl-gcode" class="primary" disabled>Download G-code</button>
+    </div>
+    <div class="view"><img id="preview-img" alt="" style="display:none"><div class="empty" id="preview-empty">The plot will appear here.</div></div>
+  </div>
+  <div id="warnings"></div>
+  <div id="stats"></div>
+</section>
+</main>
+
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k === "class" ? e.className = v : e.setAttribute(k, v);
+  kids.flat().forEach(k => e.append(k));
+  return e;
+};
+
+let S = null;           // settings (subject, tone, optimize, machine, style)
+let STYLES = [];        // style specs from server
+let TONE_DEFAULTS = {};
+let PRESETS = {};
+let hasPhoto = false, lastRev = 0, lastResult = null, photoTab = "source";
+
+// ------------------------------------------------------------------ helpers
+function setStatus(txt, busy = false) { const s = $("#status"); s.textContent = txt; s.classList.toggle("busy", busy); }
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch (e) {} throw new Error(m); }
+  return r;
+}
+function fmtTime(s) { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h ? `${h}h ${m}m` : m ? `${m} min ${s % 60}s` : `${s}s`; }
+
+// control builders: each writes into obj[key] then calls changed()
+function slider(parent, obj, key, label, min, max, step, onChange) {
+  const val = el("b", {}, String(obj[key]));
+  const inp = el("input", { type: "range", min, max, step, value: obj[key] });
+  inp.addEventListener("input", () => { obj[key] = Number(inp.value); val.textContent = inp.value; (onChange || changed)(); });
+  parent.append(el("label", { class: "row" }, el("span", { class: "t" }, label, val), inp));
+  return inp;
+}
+function checkbox(parent, obj, key, label, onChange) {
+  const c = el("input", { type: "checkbox" }); c.checked = !!obj[key];
+  c.addEventListener("change", () => { obj[key] = c.checked; (onChange || changed)(); });
+  parent.append(el("label", { class: "chk" }, c, label));
+  return c;
+}
+function numberField(obj, key, label, step = 1, onChange) {
+  const i = el("input", { type: "number", step, value: obj[key] });
+  i.addEventListener("input", () => { const v = parseFloat(i.value); if (!isNaN(v)) { obj[key] = v; (onChange || changed)(); } });
+  return el("label", { class: "row" }, el("span", { class: "t" }, label), i);
+}
+function textField(obj, key, label, rows = 0, onChange) {
+  const i = rows ? el("textarea", { rows }) : el("input", { type: "text" });
+  i.value = obj[key];
+  i.addEventListener("input", () => { obj[key] = i.value; (onChange || changed)(); });
+  return el("label", { class: "row" }, el("span", { class: "t" }, label), i);
+}
+function selectField(parent, label, options, current, onPick) {
+  const s = el("select");
+  options.forEach(([v, t]) => { const o = el("option", { value: v }, t); if (String(v) === String(current)) o.selected = true; s.append(o); });
+  s.addEventListener("change", () => onPick(s.value));
+  parent.append(el("label", { class: "row" }, el("span", { class: "t" }, label), s));
+  return s;
+}
+
+// ------------------------------------------------------------------ settings UI
+let faceSelect = null;
+function buildSubject() {
+  const box = $("#subject-ctl"); box.innerHTML = "";
+  faceSelect = selectField(box, "Face", [["0", "Largest face"], ["-1", "No crop (whole image)"]], S.subject.face_index,
+    v => { S.subject.face_index = Number(v); changed(); });
+  const asp = [["0.8", "4 : 5 portrait"], ["0.75", "3 : 4 portrait"], ["1", "1 : 1 square"], ["0.667", "2 : 3 portrait"], ["1.25", "5 : 4 landscape"]];
+  selectField(box, "Frame shape", asp, S.subject.crop_aspect, v => { S.subject.crop_aspect = Number(v); changed(); });
+  slider(box, S.subject, "face_width_ratio", "Zoom (face width in frame)", 0.15, 0.9, 0.01);
+  slider(box, S.subject, "face_center_y", "Face height in frame", 0.2, 0.7, 0.01);
+  checkbox(box, S.subject, "remove_background", "Remove background");
+  checkbox(box, S.subject, "face_only", "Face only (drop shoulders)");
+  slider(box, S.subject, "mask_threshold", "Background cut-off", 0.1, 0.9, 0.05);
+  slider(box, S.subject, "mask_grow_px", "Grow / shrink subject (px)", -20, 20, 1);
+  slider(box, S.subject, "work_px", "Working resolution (px)", 400, 1600, 50);
+}
+function updateFaces(n, idx) {
+  if (!faceSelect) return;
+  const opts = [];
+  for (let i = 0; i < n; i++) opts.push([String(i), n === 1 ? "Face 1" : `Face ${i + 1}${i === 0 ? " (largest)" : ""}`]);
+  if (!n) opts.push(["0", "No face found"]);
+  opts.push(["-1", "No crop (whole image)"]);
+  faceSelect.innerHTML = "";
+  opts.forEach(([v, t]) => { const o = el("option", { value: v }, t); if (Number(v) === S.subject.face_index) o.selected = true; faceSelect.append(o); });
+}
+
+function buildTone() {
+  const b = $("#tone-ctl"); b.innerHTML = "";
+  slider(b, S.tone, "clahe", "Local contrast", 0, 6, 0.1);
+  slider(b, S.tone, "contrast", "Contrast", 0.4, 2.5, 0.05);
+  slider(b, S.tone, "brightness", "Brightness", -60, 60, 1);
+  slider(b, S.tone, "gamma", "Gamma (↑ lighter mid-tones)", 0.4, 2.5, 0.05);
+  slider(b, S.tone, "blur_px", "Smoothing (px)", 0, 6, 0.25);
+  checkbox(b, S.tone, "invert", "Invert (draw the light parts)");
+  const rs = el("button", {}, "Reset tone to defaults");
+  rs.addEventListener("click", () => { S.tone = { ...TONE_DEFAULTS }; buildTone(); changed(); });
+  b.append(rs);
+}
+
+function buildStyle() {
+  const box = $("#style-ctl"); box.innerHTML = "";
+  const sel = selectField(box, "Style", STYLES.map(s => [s.name, s.label]), S.style.name, v => {
+    S.style.name = v; buildStyle(); changed();
+  });
+  const spec = STYLES.find(s => s.name === S.style.name) || STYLES[0];
+  S.style.name = spec.name;
+  S.style.params = S.style.params || {};
+  box.append(el("div", { class: "hint" }, spec.description));
+  for (const p of spec.params) {
+    if (!(p.key in S.style.params)) S.style.params[p.key] = p.default;
+    if (p.type === "bool") checkbox(box, S.style.params, p.key, p.label);
+    else slider(box, S.style.params, p.key, p.label, p.min, p.max, p.step || (p.type === "int" ? 1 : 0.1));
+    if (p.help) box.lastChild.title = p.help;
+  }
+  if (spec.jawline) checkbox(box, S.subject, "jawline", "Draw jawline");
+  const rs = el("button", {}, "Reset style to defaults");
+  rs.addEventListener("click", () => { S.style.params = {}; buildStyle(); changed(); });
+  box.append(rs);
+}
+
+function buildOpt() {
+  const b = $("#opt-ctl"); b.innerHTML = "";
+  slider(b, S.optimize, "simplify_mm", "Smooth / simplify (mm)", 0, 1, 0.01);
+  slider(b, S.optimize, "min_stroke_mm", "Drop strokes shorter than (mm)", 0, 10, 0.25);
+  slider(b, S.optimize, "join_mm", "Join strokes closer than (mm)", 0, 5, 0.1);
+  slider(b, S.optimize, "max_detour", "No-lift: skip specks needing long connectors (0 = off)", 0, 20, 0.5);
+  checkbox(b, S.optimize, "reorder", "Re-order strokes to shorten travel");
+}
+
+function buildMachine() {
+  const b = $("#machine-ctl"); b.innerHTML = "";
+  const m = S.machine;
+  b.append(el("div", { class: "pair" },
+    numberField(m, "work_width_mm", "Work width (mm)", 10), numberField(m, "work_height_mm", "Work height (mm)", 10)));
+  b.append(el("div", { class: "pair" }, numberField(m, "margin_mm", "Margin (mm)", 1), numberField(m, "pen_width_mm", "Pen width (mm)", 0.1)));
+  slider(b, m, "scale_pct", "Scale (% of fit-to-area)", 10, 400, 1);
+  b.append(el("div", { class: "pair" }, numberField(m, "offset_x_mm", "Offset X (mm)", 1), numberField(m, "offset_y_mm", "Offset Y (mm)", 1)));
+  b.append(el("div", { class: "pair" }, numberField(m, "feed_mm_min", "Draw feed (mm/min)", 100), numberField(m, "travel_feed_mm_min", "Travel feed (mm/min)", 100)));
+  selectField(b, "Pen lift", [["none", "None (continuous line)"], ["servo", "Servo on spindle PWM (M3 S…)"], ["z", "Z axis"]], m.pen_control, v => {
+    m.pen_control = v; Object.assign(m, PRESETS[v] || {}); buildMachine(); changed();
+  });
+  if (m.pen_control !== "none") {
+    b.append(textField(m, "pen_up_cmd", "Pen UP command"), textField(m, "pen_down_cmd", "Pen DOWN command"),
+             numberField(m, "pen_delay_s", "Pause after pen move (s)", 0.05));
+  } else {
+    b.append(el("div", { class: "hint" }, "No lift: strokes are chained into one line. Connectors between strokes are drawn (shown in pink in the preview)."));
+  }
+  b.append(textField(m, "header", "G-code header", 3), textField(m, "footer", "G-code footer", 2));
+  checkbox(b, m, "return_home", "Return to X0 Y0 at the end");
+  b.append(el("div", { class: "hint" }, "Settings are remembered between sessions. Set work zero (X0 Y0) at the lower-left of the paper before running."));
+}
+
+// ------------------------------------------------------------------ processing (coalesced)
+let inflight = false, dirty = false, timer = null;
+function changed() { dirty = true; clearTimeout(timer); timer = setTimeout(run, 250); }
+async function saveSettings() {
+  try { await api("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(S) }); } catch (e) {}
+}
+async function run() {
+  if (!hasPhoto) { saveSettings(); return; }
+  if (inflight) return;   // will re-run when the current one ends
+  inflight = true; dirty = false; setStatus("working…", true);
+  try {
+    const r = await (await api("/api/process", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(S) })).json();
+    lastResult = r; lastRev = r.rev; showResult(r); setStatus(`done · ${Object.entries(r.timings).map(([k, v]) => k + " " + v + "s").join(", ") || "cached"}`);
+  } catch (e) { setStatus("error"); showWarnings([String(e.message)], true); }
+  inflight = false;
+  if (dirty) run();
+}
+
+function showWarnings(list, isErr) {
+  const w = $("#warnings"); w.innerHTML = "";
+  list.forEach(t => w.append(el("div", { class: "warn" + (isErr ? " err" : "") }, t)));
+}
+function showResult(r) {
+  showWarnings(r.warnings || []);
+  updateFaces(r.faces, r.face_index);
+  const st = r.stats;
+  $("#stats").innerHTML = "";
+  const add = (k, v) => $("#stats").append(el("div", { class: "stat" }, el("span", {}, k), el("b", {}, v)));
+  add("Drawing size", `${st.size_mm[0]} × ${st.size_mm[1]} mm`);
+  add("Pen-down length", `${(st.draw_mm / 1000).toFixed(2)} m`);
+  if (S.machine.pen_control === "none") add("Connector length", `${(st.connector_mm / 1000).toFixed(2)} m`);
+  else { add("Travel (pen up)", `${(st.travel_mm / 1000).toFixed(2)} m`); add("Pen lifts", st.pen_lifts); }
+  add("Strokes", st.strokes); add("Points", st.points); add("Est. time", fmtTime(st.est_seconds));
+  $("#travel-label").textContent = S.machine.pen_control === "none" ? "show connectors" : "show pen-up travel";
+  refreshPreview(); refreshPhoto();
+  ["#dl-svg", "#dl-gcode"].forEach(s => $(s).disabled = false);
+}
+function refreshPreview() {
+  const img = $("#preview-img");
+  img.src = `/api/preview.svg?rev=${lastRev}&travel=${$("#show-travel").checked ? 1 : 0}`;
+  img.style.display = ""; $("#preview-empty").style.display = "none";
+}
+function refreshPhoto() {
+  if (cam.stream) return;     // live camera is showing
+  if (!hasPhoto) return;
+  const img = $("#photo-img");
+  img.src = `/api/image/${photoTab}.jpg?rev=${lastRev}&p=${photoGen}`;
+  img.style.display = ""; $("#photo-empty").style.display = "none"; $("#cam").style.display = "none";
+}
+let photoGen = 0;
+function afterNewPhoto(info) {
+  hasPhoto = true; photoGen++; lastResult = null;
+  $("#photo-info").textContent = `${info.width}×${info.height} · ${info.faces} face${info.faces === 1 ? "" : "s"}`;
+  stopCamera(); S.subject.face_index = 0; updateFaces(info.faces, 0);
+  photoTab = "source"; document.querySelectorAll("#photo .tab").forEach(t => t.classList.toggle("on", t.dataset.v === "source"));
+  refreshPhoto(); run();
+}
+
+// photo tabs
+document.querySelectorAll("#photo .tab").forEach(t => t.addEventListener("click", () => {
+  document.querySelectorAll("#photo .tab").forEach(x => x.classList.toggle("on", x === t));
+  photoTab = t.dataset.v; if (cam.stream) stopCamera(); refreshPhoto();
+}));
+$("#show-travel").addEventListener("change", refreshPreview);
+$("#dl-gcode").addEventListener("click", () => { location.href = "/api/gcode"; });
+$("#dl-svg").addEventListener("click", () => { location.href = `/api/preview.svg?download=1&travel=${$("#show-travel").checked ? 1 : 0}`; });
+
+// ------------------------------------------------------------------ sources
+const modes = ["browser", "server", "upload", "sample"];
+$("#src-mode").addEventListener("change", () => {
+  const m = $("#src-mode").value;
+  modes.forEach(k => $("#src-" + k).style.display = k === m ? "" : "none");
+  if (m !== "browser") stopCamera();
+});
+async function postPhoto(blob, name = "photo.jpg") {
+  const fd = new FormData(); fd.append("file", blob, name);
+  setStatus("loading photo…", true);
+  try { afterNewPhoto(await (await api("/api/photo", { method: "POST", body: fd })).json()); }
+  catch (e) { setStatus("error"); showWarnings([e.message], true); }
+}
+$("#file").addEventListener("change", e => { if (e.target.files[0]) postPhoto(e.target.files[0], e.target.files[0].name); });
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f && f.type.startsWith("image/")) postPhoto(f, f.name); });
+$("#load-sample").addEventListener("click", async () => {
+  setStatus("loading…", true); afterNewPhoto(await (await api("/api/sample", { method: "POST" })).json());
+});
+$("#srv-scan").addEventListener("click", async () => {
+  $("#srv-info").textContent = "scanning…";
+  try {
+    const cams = (await (await api("/api/cameras")).json()).cameras;
+    $("#srv-info").textContent = cams.length ? cams.map(c => `#${c.index}: ${c.width}×${c.height}`).join("  ·  ") : "no cameras found";
+    if (cams.length) $("#srv-index").value = cams[0].index;
+  } catch (e) { $("#srv-info").textContent = e.message; }
+});
+$("#srv-snap").addEventListener("click", async () => {
+  setStatus("capturing…", true);
+  try {
+    afterNewPhoto(await (await api("/api/capture", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ index: Number($("#srv-index").value) }) })).json());
+  } catch (e) { setStatus("error"); showWarnings([e.message], true); }
+});
+
+// browser camera
+const cam = { stream: null };
+async function listDevices() {
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+  const sel = $("#cam-device"), cur = sel.value; sel.innerHTML = "";
+  devs.forEach((d, i) => { const o = el("option", { value: d.deviceId }, d.label || `Camera ${i + 1}`); sel.append(o); });
+  if (cur) sel.value = cur;
+  if (!devs.length) sel.append(el("option", { value: "" }, "no camera found"));
+}
+async function startCamera() {
+  if (!navigator.mediaDevices) { showWarnings(["This browser blocks camera access on this address. Use http://localhost, or the 'on the plotter computer' source."], true); return; }
+  stopCamera();
+  const id = $("#cam-device").value;
+  try {
+    cam.stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: id ? { exact: id } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+  } catch (e) { showWarnings(["Camera error: " + e.message], true); return; }
+  const v = $("#cam"); v.srcObject = cam.stream; v.style.display = ""; v.style.transform = $("#cam-mirror").checked ? "scaleX(-1)" : "";
+  $("#photo-img").style.display = "none"; $("#photo-empty").style.display = "none";
+  $("#cam-snap").disabled = false; $("#cam-start").textContent = "Restart camera";
+  await listDevices();
+  const active = cam.stream.getVideoTracks()[0].getSettings().deviceId; if (active) $("#cam-device").value = active;
+}
+function stopCamera() {
+  if (cam.stream) { cam.stream.getTracks().forEach(t => t.stop()); cam.stream = null; }
+  $("#cam").style.display = "none"; $("#cam-snap").disabled = true;
+  if (hasPhoto) { $("#photo-img").style.display = ""; } else { $("#photo-empty").style.display = ""; }
+}
+$("#cam-start").addEventListener("click", startCamera);
+$("#cam-device").addEventListener("change", () => { if (cam.stream) startCamera(); });
+$("#cam-mirror").addEventListener("change", () => { $("#cam").style.transform = $("#cam-mirror").checked ? "scaleX(-1)" : ""; });
+$("#cam-snap").addEventListener("click", async () => {
+  if (!cam.stream) return;
+  if ($("#cam-timer").checked) {
+    const cd = $("#countdown"); cd.style.display = "grid";
+    for (let n = 3; n > 0; n--) { cd.textContent = n; await new Promise(r => setTimeout(r, 1000)); }
+    cd.style.display = "none";
+  }
+  const v = $("#cam"), c = document.createElement("canvas");
+  c.width = v.videoWidth; c.height = v.videoHeight; c.getContext("2d").drawImage(v, 0, 0);
+  c.toBlob(b => postPhoto(b, "capture.jpg"), "image/jpeg", 0.93);   // un-mirrored, as the lens saw it
+});
+if (navigator.mediaDevices) { navigator.mediaDevices.enumerateDevices().then(listDevices).catch(() => {}); }
+
+// ------------------------------------------------------------------ boot
+(async function boot() {
+  const d = await (await api("/api/defaults")).json();
+  S = d.settings; TONE_DEFAULTS = d.defaults.tone; STYLES = d.styles; PRESETS = d.pen_presets;
+  buildSubject(); buildStyle(); buildTone(); buildOpt(); buildMachine();
+  if (d.has_photo) { hasPhoto = true; photoGen++; refreshPhoto(); run(); }
+  setStatus("ready");
+})();
+</script>
+</body>
+</html>

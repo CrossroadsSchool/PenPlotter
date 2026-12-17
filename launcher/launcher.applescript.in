@@ -1,0 +1,45 @@
+-- Portrait Plotter launcher. Built by launcher/build.sh; do not edit the .app.
+-- Starts the local server (unless one is already running on the port), opens the
+-- GUI in the default browser, and stops the server again when this app is quit.
+property projectDir : "@PROJECT@"
+property portNum : "@PORT@"
+property weStartedIt : false
+
+on serverUp()
+	try
+		return (do shell script "curl -s -o /dev/null -m 2 -w '%{http_code}' http://127.0.0.1:" & portNum & "/") is "200"
+	on error
+		return false
+	end try
+end serverUp
+
+on run
+	if not serverUp() then
+		do shell script "nohup sh -c 'cd " & quoted form of projectDir & " && echo $$ >/tmp/portrait-plotter.pid && exec .venv/bin/python -m portrait_plotter --no-browser --port " & portNum & "' >/tmp/portrait-plotter.log 2>&1 &"
+		set weStartedIt to true
+		repeat 40 times
+			delay 0.5
+			if serverUp() then exit repeat
+		end repeat
+		if not serverUp() then
+			display alert "Portrait Plotter could not start" message "See /tmp/portrait-plotter.log for details." as critical
+			set weStartedIt to false
+			quit
+			return
+		end if
+	end if
+	open location "http://127.0.0.1:" & portNum
+end run
+
+on reopen
+	open location "http://127.0.0.1:" & portNum
+end reopen
+
+on quit
+	if weStartedIt then
+		try
+			do shell script "kill $(cat /tmp/portrait-plotter.pid)"
+		end try
+	end if
+	continue quit
+end quit
